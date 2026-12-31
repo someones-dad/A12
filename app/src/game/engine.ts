@@ -1,6 +1,7 @@
 import { CHAR_W, charSprite, HERO, type Dir } from "./charArt";
 import { WALKABLE, type Entity, type GameMap, type Monster, type Npc, type Seal, type Sign, type Spot, type World } from "./maps";
 import { monsterSprite } from "./monsterArt";
+import { Px, ramp, shades } from "./pixels";
 import { paintMap, placeSprite, T } from "./tileArt";
 
 export type Hooks = {
@@ -20,7 +21,9 @@ export type Rules = {
 
 const STEP_MS = 135;
 const D: Record<Dir, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
-const SYMBOL = 24;
+const SYMBOL = 48;
+/** 地図は、この大きさ(マス)ごとに区切って描く */
+const CHUNK = 10;
 
 type Mob = { e: Npc | Monster; hx: number; hy: number; x: number; y: number; fx: number; fy: number; t: number; next: number; dir: Dir; sleep: number };
 
@@ -37,7 +40,8 @@ export class Engine {
   private foot = 0;
   private held: Dir[] = [];
   private mobs: Mob[] = [];
-  private pics = new Map<string, HTMLCanvasElement[]>();
+  /** 描き終えた区画。最近使ったものほど後ろに並ぶ */
+  private pics = new Map<string, HTMLCanvasElement>();
   private raf = 0;
   private last = 0;
   private fade: { t: number; to: Spot; switched: boolean } | null = null;
@@ -202,36 +206,73 @@ export class Engine {
     }
   }
 
+  private chunk(cx: number, cy: number, frame: number) {
+    const m = this.map;
+    const area = { x: cx * CHUNK, y: cy * CHUNK, w: Math.min(CHUNK, m.w - cx * CHUNK), h: Math.min(CHUNK, m.h - cy * CHUNK) };
+    // 動くもの(水・たいまつ・煙など)がない区画は、1枚で済ませる
+    let moving = false;
+    for (let y = Math.max(0, area.y - 3); y < Math.min(m.h, area.y + area.h + 3) && !moving; y++) {
+      moving = /[~wloPu^]/.test(m.tiles[y].slice(Math.max(0, area.x - 3), area.x + area.w + 3));
+    }
+    const key = `${m.id}|${cx}|${cy}|${moving ? frame : 0}`;
+    let c = this.pics.get(key);
+    const fresh = !c;
+    if (c) this.pics.delete(key);
+    else c = paintMap(m, moving ? frame : 0, area);
+    this.pics.set(key, c);
+    if (this.pics.size > 90) this.pics.delete(this.pics.keys().next().value!);
+    return { c, fresh };
+  }
+
+  /** 手が空いているときに、画面のすぐ外の区画を1枚ずつ先に描いておく */
+  private prepare(x0: number, x1: number, y0: number, y1: number, frame: number) {
+    for (let y = y0 - 1; y <= y1 + 1; y++) for (let x = x0 - 1; x <= x1 + 1; x++) {
+      if (x < 0 || y < 0 || x * CHUNK >= this.map.w || y * CHUNK >= this.map.h) continue;
+      if (this.chunk(x, y, frame).fresh || this.chunk(x, y, 1 - frame).fresh) return;
+    }
+  }
+
   private draw(now: number) {
     const cv = this.canvas;
     const dpr = window.devicePixelRatio || 1;
     const [cw, ch] = [Math.round(cv.clientWidth * dpr), Math.round(cv.clientHeight * dpr)];
     if (!cw || !ch) return;
-    if (cv.width !== cw || cv.height !== ch) [cv.width, cv.height] = [cw, ch];
+    // 1ドットを画面の何ピクセルにするか。半端な倍率のときは大きめに描いて、表示で縮める
+    const zoom = Math.max(1, Math.round(Math.min(cw / (19 * 16), ch / (12.5 * 16)))) / 2;
+    const s = Math.ceil(zoom);
+    const [bw, bh] = [Math.round((cw * s) / zoom), Math.round((ch * s) / zoom)];
+    if (cv.width !== bw || cv.height !== bh) [cv.width, cv.height] = [bw, bh];
     const g = cv.getContext("2d")!;
     g.imageSmoothingEnabled = false;
-    const s = Math.max(1, Math.round(Math.min(cw / (19 * T), ch / (12.5 * T))));
-    const [vw, vh] = [cw / s, ch / s];
-    let pics = this.pics.get(this.map.id);
-    if (!pics) this.pics.set(this.map.id, (pics = [paintMap(this.map, 0), paintMap(this.map, 1)]));
-    const pic = pics[Math.floor(now / 520) % 2];
+    const [vw, vh] = [bw / s, bh / s];
+    const [mw, mh] = [this.map.w * T, this.map.h * T];
     const px = (this.fx + (this.x - this.fx) * this.t) * T;
     const py = (this.fy + (this.y - this.fy) * this.t) * T;
     const clamp = (c: number, view: number, size: number) => (view >= size ? (size - view) / 2 : Math.max(0, Math.min(size - view, c)));
-    const ox = Math.round(clamp(px + 8 - vw / 2, vw, pic.width) * s) / s;
-    const oy = Math.round(clamp(py + 8 - vh / 2, vh, pic.height) * s) / s;
+    const ox = Math.round(clamp(px + T / 2 - vw / 2, vw, mw) * s) / s;
+    const oy = Math.round(clamp(py + T / 2 - vh / 2, vh, mh) * s) / s;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = this.map.theme === "world" ? "#3888e0" : this.map.theme === "town" ? "#4ca038" : this.map.theme === "demon" ? "#0e0818" : "#141626";
-    g.fillRect(0, 0, cw, ch);
+    g.fillRect(0, 0, bw, bh);
     g.setTransform(s, 0, 0, s, -ox * s, -oy * s);
-    g.drawImage(pic, 0, 0);
+    const frame = Math.floor(now / 520) % 2;
+    const size = CHUNK * T;
+    const [cx0, cx1] = [Math.max(0, Math.floor(ox / size)), Math.min(Math.ceil(this.map.w / CHUNK) - 1, Math.floor((ox + vw) / size))];
+    const [cy0, cy1] = [Math.max(0, Math.floor(oy / size)), Math.min(Math.ceil(this.map.h / CHUNK) - 1, Math.floor((oy + vh) / size))];
+    let painted = false;
+    for (let y = cy0; y <= cy1; y++) for (let x = cx0; x <= cx1; x++) {
+      const { c, fresh } = this.chunk(x, y, frame);
+      painted ||= fresh;
+      g.drawImage(c, x * size, y * size);
+    }
+    if (!painted) this.prepare(cx0, cx1, cy0, cy1, frame);
 
     const list: { y: number; f: () => void }[] = [];
-    for (const p of this.map.places) list.push({ y: (p.y + p.h - 1) * T, f: () => g.drawImage(placeSprite1(p.kind), p.x * T - 2, p.y * T - 4) });
+    for (const p of this.map.places) list.push({ y: (p.y + p.h - 1) * T, f: () => g.drawImage(placeSprite1(p.kind), p.x * T - 4, p.y * T - (p.h === 3 ? 16 : 10)) });
     for (const m of this.mobs) {
       const mx = (m.fx + (m.x - m.fx) * m.t) * T;
       const my = (m.fy + (m.y - m.fy) * m.t) * T;
-      if (mx < ox - 48 || my < oy - 48 || mx > ox + vw + 48 || my > oy + vh + 48) continue;
+      if (mx < ox - 96 || my < oy - 96 || mx > ox + vw + 96 || my > oy + vh + 96) continue;
       if (m.e.kind === "npc") {
         const n = m.e;
         const beat = Math.floor(now / 380 + m.hx) % 2;
@@ -239,20 +280,20 @@ export class Engine {
           y: my,
           f: () => {
             shadow(g, mx, my);
-            g.drawImage(charSprite(n.look, m.dir, beat), mx - (CHAR_W - T) / 2, my - 10);
-            if (this.rules.unheard(n)) bubble(g, mx + 8, my - 13 + (Math.floor(now / 300 + m.hx) % 2));
+            g.drawImage(charSprite(n.look, m.dir, beat), mx - (CHAR_W - T) / 2, my - 24);
+            if (this.rules.unheard(n)) bubble(g, mx + 16, my - 24 + (Math.floor(now / 300 + m.hx) % 2));
           },
         });
       } else if (this.rules.alive(m.e)) {
         const e = m.e;
-        const size = e.lord ? 40 : e.flag ? 28 : SYMBOL;
-        const hop = Math.abs(Math.sin(now / 260 + m.hx)) * 2;
+        const size = e.lord ? 80 : e.flag ? 56 : SYMBOL;
+        const hop = Math.abs(Math.sin(now / 260 + m.hx)) * 4;
         list.push({
           y: my,
           f: () => {
             shadow(g, mx, my, size / 3.2);
             g.globalAlpha = m.sleep > now ? (Math.floor(now / 120) % 2 ? 0.35 : 0.75) : 1;
-            g.drawImage(monsterSprite(e.look, size), Math.round(mx + 8 - (size + 4) / 2), Math.round(my + 15 - size - 2 - hop));
+            g.drawImage(monsterSprite(e.look, size), Math.round(mx + T / 2 - (size + 4) / 2), Math.round(my + 30 - size - 2 - hop));
             g.globalAlpha = 1;
           },
         });
@@ -266,53 +307,87 @@ export class Engine {
       y: py + 0.5,
       f: () => {
         shadow(g, px, py);
-        g.drawImage(charSprite(HERO, this.dir, walk), px - (CHAR_W - T) / 2, py - 10);
+        g.drawImage(charSprite(HERO, this.dir, walk), px - (CHAR_W - T) / 2, py - 24);
       },
     });
     list.sort((a, b) => a.y - b.y).forEach((d) => d.f());
     if (this.fade) {
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.fillStyle = `rgba(0,0,0,${Math.min(1, this.fade.t < 1 ? this.fade.t : 2 - this.fade.t)})`;
-      g.fillRect(0, 0, cw, ch);
+      g.fillRect(0, 0, bw, bh);
     }
   }
 }
 
+/* 立っているものの絵 */
 const places = new Map<string, HTMLCanvasElement>();
 function placeSprite1(k: "town" | "castle" | "demon") {
   if (!places.has(k)) places.set(k, placeSprite(k));
   return places.get(k)!;
 }
 
-function shadow(g: CanvasRenderingContext2D, x: number, y: number, r = 6) {
+function shadow(g: CanvasRenderingContext2D, x: number, y: number, r = 12) {
   g.fillStyle = "rgba(10,10,40,.32)";
-  g.beginPath();
-  g.ellipse(x + 8, y + 13.5, r, r * 0.42, 0, 0, 7);
-  g.fill();
+  // 縁がなめらかになりすぎないよう、横線を重ねてドットの楕円にする
+  const h = Math.round(r * 0.42);
+  for (let j = -h; j <= h; j++) {
+    const w = Math.round(r * Math.sqrt(1 - (j / (h + 0.5)) ** 2));
+    g.fillRect(Math.round(x) + T / 2 - w, Math.round(y) + 27 + j, w * 2, 1);
+  }
 }
+
+const drawn = new Map<string, HTMLCanvasElement>();
+const cached = (key: string, w: number, h: number, f: (p: Px) => void) => {
+  let c = drawn.get(key);
+  if (!c) {
+    const p = new Px(w, h);
+    f(p);
+    drawn.set(key, (c = p.canvas()));
+  }
+  return c;
+};
 
 /** まだ話を聞いていない人の「!」 */
 function bubble(g: CanvasRenderingContext2D, x: number, y: number) {
-  g.fillStyle = "#181028";
-  g.fillRect(x - 5, y - 9, 10, 10);
-  g.fillRect(x - 2, y + 1, 4, 2);
-  g.fillStyle = "#fff8d8";
-  g.fillRect(x - 4, y - 8, 8, 8);
-  g.fillRect(x - 1, y, 2, 2);
-  g.fillStyle = "#d02838";
-  g.fillRect(x - 1, y - 7, 2, 4);
-  g.fillRect(x - 1, y - 2, 2, 1);
+  const pic = cached("bubble", 22, 26, (p) => {
+    const paper = ramp("#ffffff", "#fffdf0", "#fff6d4", "#ecd8a4", "#c0a468");
+    p.poly([[4, 1], [18, 1], [21, 4], [21, 16], [18, 19], [14, 19], [11, 24], [8, 19], [4, 19], [1, 16], [1, 4]], paper, 0.86, 0.3);
+    const red = shades("#e02c40");
+    p.poly([[9, 4], [13.4, 4], [12.4, 12], [10, 12]], red, 0.7);
+    p.ball(11.2, 15.2, 1.7, 1.7, red);
+    p.outline();
+  });
+  g.drawImage(pic, Math.round(x - 11), Math.round(y - 18));
 }
 
+/** 封印の扉。まんなかの紋章が明滅する */
 function sealDoor(g: CanvasRenderingContext2D, x: number, y: number, now: number) {
-  g.fillStyle = "#1a1028";
-  g.fillRect(x, y - 8, 16, 24);
-  g.fillStyle = "#5a4478";
-  g.fillRect(x + 1, y - 7, 14, 22);
-  g.fillStyle = "#3c2c58";
-  g.fillRect(x + 7, y - 7, 2, 22);
-  g.fillStyle = Math.floor(now / 400) % 2 ? "#e8b0ff" : "#b060f0";
-  g.fillRect(x + 5, y + 1, 6, 6);
-  g.fillRect(x + 7, y - 2, 2, 12);
-  g.fillRect(x + 2, y + 3, 12, 2);
+  const lit = Math.floor(now / 400) % 2;
+  const pic = cached(`seal${lit}`, T, 48, (p) => {
+    const stone = ramp("#a890c8", "#7c64a0", "#584478", "#3c2c58", "#221636");
+    const iron = ramp("#d8c8f0", "#9888b8", "#685888", "#443860", "#281c40");
+    const glow = lit ? ramp("#ffffff", "#f4d8ff", "#d898ff", "#a050f0", "#6020b0") : ramp("#f4e0ff", "#d8a0ff", "#a858e8", "#7830c0", "#481880");
+    p.dot(0, 0, 32, 48, stone[4]);
+    p.poly([[1, 1], [31, 1], [31, 48], [1, 48]], stone, 0.72);
+    p.dot(4, 4, 24, 44, stone[4]);
+    p.grain = 0.12;
+    p.poly([[5, 5], [15.5, 5], [15.5, 47], [5, 47]], iron, 0.55);
+    p.poly([[16.5, 5], [27, 5], [27, 47], [16.5, 47]], iron, 0.48);
+    p.grain = 0;
+    for (const j of [9, 36]) p.dot(5, j, 22, 3, iron[3]), p.dot(5, j, 22, 1, iron[1]), [7, 13, 19, 25].forEach((i) => p.set(i, j + 1, iron[0]));
+    p.ball(16, 24, 9, 9, [stone[3], stone[4], stone[4], stone[4], stone[4]]);
+    // 紋章: 二重の輪と星
+    for (let k = 0; k < 90; k++) {
+      const t = (k / 90) * 6.283;
+      p.set(16 + Math.cos(t) * 8, 24 + Math.sin(t) * 8, glow[k % 9 ? 2 : 0]);
+      p.set(16 + Math.cos(t) * 5.6, 24 + Math.sin(t) * 5.6, glow[3]);
+    }
+    for (let k = 0; k < 5; k++) {
+      const [t, u] = [(k * 72 - 90) / 57.3, ((k + 2) * 72 - 90) / 57.3];
+      p.limb(16 + Math.cos(t) * 7.4, 24 + Math.sin(t) * 7.4, 16 + Math.cos(u) * 7.4, 24 + Math.sin(u) * 7.4, 0.5, 0.5, glow);
+    }
+    p.ball(16, 24, 2.4, 2.4, glow, 0, 0.2);
+    if (lit) for (const [i, j] of [[4, 14], [27, 18], [8, 34], [24, 31], [16, 12]]) p.set(i, j, glow[1]);
+  });
+  g.drawImage(pic, x, y - 16);
 }
