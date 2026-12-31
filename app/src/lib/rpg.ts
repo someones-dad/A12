@@ -9,9 +9,9 @@ import { topicProgress, type TopicProgress } from "./progress";
 
 /** 獲得できる経験値 */
 export const XP = {
-  explain: 50,
-  quizPass: 100,
-  quizPerfect: 50, // 満点ボーナス
+  explain: 50, // 町の人の話(テーマの全員ぶん。ひとり聞くごとに人数で割って入る)
+  quiz: 150, // フィールドのモンスター(テーマの全部ぶん。1匹ごとに数で割って入る)
+  defenseTalk: 50, // 城の人の話(defense の 150 のうち、聞いただけで入るぶん)
   flag: 100,
   defense: 150,
   topicClear: 100, // 本編(4ステップ)をすべて終えたボーナス
@@ -81,14 +81,17 @@ export type Player = {
   topics: TopicRpg[];
 };
 
+function ratio(n: number, total: number): number {
+  return total ? n / total : 0;
+}
+
 function topicXp(topic: Topic, p: TopicProgress): number {
-  let xp = 0;
-  if (p.done.explain) xp += XP.explain;
-  const quiz = p.rows.get("quiz")?.score;
-  if (p.done.quiz) xp += XP.quizPass;
-  if (quiz === 1) xp += XP.quizPerfect;
+  let xp = Math.round(XP.explain * ratio(p.heard.explain.size, topic.talks.explain.length));
+  // RPG化より前のクイズの記録(合格100・満点+50)があれば、減らないように高いほうを使う
+  const legacy = p.legacyQuiz >= topic.quizPassScore ? (p.legacyQuiz === 1 ? 150 : 100) : 0;
+  xp += Math.max(legacy, Math.round(XP.quiz * ratio(p.kills.size, topic.questionIds.length)));
   xp += topic.flags.filter((f) => p.rows.has(`flag:${f.id}`)).length * XP.flag;
-  if (p.done.defense) xp += XP.defense;
+  xp += p.done.defense ? XP.defense : Math.round(XP.defenseTalk * ratio(p.heard.defense.size, topic.talks.defense.length));
   if (p.doneCount === 4) xp += XP.topicClear;
   if (topic.ura) {
     xp += topic.ura.flags.filter((f) => p.rows.has(`ura:flag:${f.id}`)).length * XP.uraFlag;
@@ -108,7 +111,7 @@ export async function getPlayer(): Promise<Player> {
 
   const stats = { atk: 0, def: 0, int: 0 };
   for (const { topic, progress: p } of base) {
-    stats.int += (p.done.explain ? 10 : 0) + (p.done.quiz ? 10 : 0) + (p.rows.get("quiz")?.score === 1 ? 5 : 0);
+    stats.int += (p.done.explain ? 10 : 0) + (p.done.quiz ? 10 : 0) + (p.kills.size === topic.questionIds.length ? 5 : 0);
     stats.atk += topic.flags.filter((f) => p.rows.has(`flag:${f.id}`)).length * 10;
     stats.atk += (topic.ura?.flags ?? []).filter((f) => p.rows.has(`ura:flag:${f.id}`)).length * 20;
     stats.def += p.done.defense ? 25 : 0;
@@ -136,7 +139,7 @@ export function uraState(topic: Topic, p: TopicProgress, cleared: boolean, level
   return "open";
 }
 
-/** サーバーアクションが返す「獲得した報酬」。画面右下の通知とレベルアップ演出に使う */
+/** サーバーアクションが返す「獲得した報酬」。戦闘・会話のあとのメッセージに使う */
 export type Reward = {
   xp: number;
   levelBefore: number;
@@ -157,11 +160,4 @@ export function diffReward(before: Player, after: Player): Reward {
     title: after.title,
     unlocked,
   };
-}
-
-/** そのテーマで獲得できる経験値の上限(本編/裏) */
-export function maxTopicXp(topic: Topic): { main: number; ura: number } {
-  const main = XP.explain + XP.quizPass + XP.quizPerfect + topic.flags.length * XP.flag + XP.defense + XP.topicClear;
-  const ura = topic.ura ? topic.ura.flags.length * XP.uraFlag + XP.uraClear : 0;
-  return { main, ura };
 }
