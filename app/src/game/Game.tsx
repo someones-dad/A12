@@ -65,7 +65,7 @@ export function Game({ topics, initial }: { topics: TopicInfo[]; initial: GameSt
       lines.push(`ゆうしゃは レベル ${r.levelAfter}に あがった!`);
       lines.push(`さいだいHPが ${maxHpOf(r.levelAfter)}に なった! 称号「${r.title}」`);
     }
-    for (const t of r.unlocked) lines.push(`どこかで ふういんの とける おとが した……。まおうの城 地下の 裏ステージ「${t}」に いけるように なった!`);
+    if (r.unlocked.length) lines.push(`どこかで ふういんの とける おとが した……。まおうの城 地下の 裏ステージ${r.unlocked.length > 2 ? `(${r.unlocked.length}テーマ)` : r.unlocked.map((t) => `「${t}」`).join("")}に いけるように なった!`);
     if (lines.length) open({ pages: say(...lines) });
   };
 
@@ -112,6 +112,7 @@ export function Game({ topics, initial }: { topics: TopicInfo[]; initial: GameSt
 
   const seal = (s: Seal) => {
     sound.se("seal");
+    if (s.stairs) return open({ pages: say("地下への かいだんは、まおうの ちからで ふういんされている……。", "魔王ゼロデイを たおせば とけるようだ。") });
     if (!s.slug) return open({ pages: say(`ぎょくざの間は つよい ふういんで とざされている……。`, `フィールドの モンスターを すべて たおすと とけるようだ。のこり ${left}匹。`) });
     const t = bySlug.get(s.slug)!;
     const p = state.topics[s.slug];
@@ -121,6 +122,8 @@ export function Game({ topics, initial }: { topics: TopicInfo[]; initial: GameSt
         <div key="s" className="line">
           <p>この扉は かたく ふういんされている。『{t.ura!.title}』 ふういんを とく じょうけん:</p>
           <p>
+            {mark(defeated(lord))} 魔王ゼロデイを たおす
+            <br />
             {mark(p.cleared)} テーマ{t.number}の本編を クリアする(町の話 {mark(p.done.explain)} / モンスター {mark(p.done.quiz)} / フラグ {mark(p.done.lab)} / 防御 {mark(p.done.defense)})
             <br />
             {mark(state.level >= t.ura!.requiredLevel)} Lv {t.ura!.requiredLevel} 以上に なる(今は Lv {state.level})
@@ -160,10 +163,12 @@ export function Game({ topics, initial }: { topics: TopicInfo[]; initial: GameSt
     setBattle(null);
     sound.duck(false);
     engine.current?.rest(m.id);
+    const slain = r.won && m.lord;
+    if (slain) {
+      open({ pages: say("魔王ゼロデイは ひかりの なかに きえていった……。", "くにじゅうの けいほうが なりやみ、せかいに へいわが もどった!", "まおうの城の 入口ちかくで、地下への かいだんの ふういんが とける おとが した……。", "おしろの おうさまに ほうこくしよう。") });
+    }
     apply(r.update, false);
-    if (r.won && m.lord) {
-      open({ pages: say("魔王ゼロデイは ひかりの なかに きえていった……。", "くにじゅうの けいほうが なりやみ、せかいに へいわが もどった!", "おしろの おうさまに ほうこくしよう。") });
-    } else if (hp <= 0) {
+    if (!slain && hp <= 0) {
       open({
         pages: say("ゆうしゃは ちからつきた……。"),
         onEnd: () => {
@@ -209,7 +214,7 @@ export function Game({ topics, initial }: { topics: TopicInfo[]; initial: GameSt
     }, {
       alive: (m) => !live.current.defeated(m),
       unheard: (n) => !!n.talk && !live.current.has(n.talk.slug, `talk:${n.talk.file}:${n.talk.index}`),
-      sealed: (s) => (s.slug ? !["open", "cleared"].includes(live.current.state.topics[s.slug].ura) : live.current.left > 0),
+      sealed: (s) => (s.stairs ? !live.current.defeated(lord) : s.slug ? !["open", "cleared"].includes(live.current.state.topics[s.slug].ura) : live.current.left > 0),
     });
     engine.current = e;
     e.start();
@@ -227,7 +232,7 @@ export function Game({ topics, initial }: { topics: TopicInfo[]; initial: GameSt
       engine.current = null;
       sound.place(null);
     };
-  }, [mode, world, open]);
+  }, [mode, world, lord, open]);
 
   const busy = dialogs.length > 0 || !!battle || menu;
   useEffect(() => {

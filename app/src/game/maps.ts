@@ -1,3 +1,4 @@
+import { lordOf } from "./lord";
 import { castleLook, LOOKS, townLook, type CharLook, type Dir } from "./charArt";
 import type { Look } from "./monsterArt";
 import { seeded } from "./pixels";
@@ -27,8 +28,8 @@ export type Monster = {
   wander?: boolean;
 };
 export type Sign = { kind: "sign"; x: number; y: number; title: string; text: string };
-/** 封印の扉。slug があれば裏ステージの部屋、なければ玉座の間 */
-export type Seal = { kind: "seal"; x: number; y: number; slug?: string };
+/** 封印。slug があれば裏ステージの部屋の扉、stairs なら地下への階段、どちらもなければ玉座の間の扉 */
+export type Seal = { kind: "seal"; x: number; y: number; slug?: string; stairs?: boolean };
 export type Entity = Npc | Monster | Sign | Seal;
 
 export type Spot = { map: MapId; x: number; y: number; dir: Dir };
@@ -447,9 +448,9 @@ function buildDemon(topics: TopicInfo[]): GameMap {
     });
   });
   g[h - 3][HALL] = ">";
-  const last = topics.at(-1)!;
+  entities.push({ kind: "seal", x: HALL, y: h - 3, stairs: true }); // 魔王を倒すと解ける
   entities.push({
-    kind: "monster", id: "lord", x: 18, y: 5, slug: last.slug, question: last.questionIds.at(-1)!, lord: true, level: 12,
+    kind: "monster", id: "lord", x: 18, y: 5, ...lordOf(topics), lord: true, level: 12,
     name: "魔王ゼロデイ", line: "", look: { painter: "lord", body: "#5a8a78", accent: "#5a2070" },
   });
   // 玉座の間の入口は1マスだけにして封印する

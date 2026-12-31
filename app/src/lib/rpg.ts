@@ -1,4 +1,5 @@
 import "server-only";
+import { lordOf } from "@/game/lord";
 import { listTopics, type Topic } from "./content";
 import { topicProgress, type TopicProgress } from "./progress";
 
@@ -54,7 +55,7 @@ export function titleForLevel(level: number): string {
   return TITLES.filter((t) => level >= t.from).at(-1)!.title;
 }
 
-export type UraState = "none" | "sealed" | "locked" | "open" | "cleared";
+export type UraState = "none" | "lord" | "sealed" | "locked" | "open" | "cleared";
 
 export type TopicRpg = {
   topic: Topic;
@@ -65,7 +66,7 @@ export type TopicRpg = {
   stars: number;
   /**
    * 裏ステージの状態
-   * none: 用意されていない / sealed: 本編が未クリア / locked: レベル不足 / open: 挑戦できる / cleared: クリア済み
+   * none: 用意されていない / lord: 魔王を倒していない / sealed: 本編が未クリア / locked: レベル不足 / open: 挑戦できる / cleared: クリア済み
    */
   ura: UraState;
 };
@@ -102,10 +103,12 @@ function topicXp(topic: Topic, p: TopicProgress): number {
 
 export async function getPlayer(): Promise<Player> {
   const topics = await listTopics();
+  const lord = lordOf(topics);
   const base = topics.map((topic) => {
-    const progress = topicProgress(topic);
+    const progress = topicProgress(topic, topic.slug === lord.slug ? lord.question : undefined);
     return { topic, progress, xp: topicXp(topic, progress), cleared: progress.doneCount === 4 };
   });
+  const lordDown = base.some((t) => t.topic.slug === lord.slug && t.progress.kills.has(lord.question));
   const xp = base.reduce((sum, t) => sum + t.xp, 0);
   const level = levelFromXp(xp);
 
@@ -125,15 +128,16 @@ export async function getPlayer(): Promise<Player> {
     nextLevelXp: level < MAX_LEVEL ? xpToReach(level + 1) : null,
     stats,
     topics: base.map((t) => {
-      const ura = uraState(t.topic, t.progress, t.cleared, level);
+      const ura = uraState(t.topic, t.progress, lordDown, t.cleared, level);
       return { ...t, ura, stars: t.progress.doneCount + (ura === "cleared" ? 1 : 0) };
     }),
   };
 }
 
-export function uraState(topic: Topic, p: TopicProgress, cleared: boolean, level: number): UraState {
+export function uraState(topic: Topic, p: TopicProgress, lordDown: boolean, cleared: boolean, level: number): UraState {
   if (!topic.ura) return "none";
   if (p.uraDone) return "cleared";
+  if (!lordDown) return "lord";
   if (!cleared) return "sealed";
   if (level < topic.ura.requiredLevel) return "locked";
   return "open";

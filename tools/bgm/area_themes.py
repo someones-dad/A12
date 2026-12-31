@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""町・城・魔王の城の曲を合成して app/public/bgm/ に書き出す。
+"""町・城・魔王の城・裏ステージの曲を合成して app/public/bgm/ に書き出す。
 
-- 3曲ともこのアプリのためのオリジナル(既存曲の旋律は使っていない)。
+- 4曲ともこのアプリのためのオリジナル(既存曲の旋律は使っていない)。
 - 音源と和声の作りかたはフィールド曲(field_theme.py)と同じ。同時発音8声の制約も守る。
   町「ひだまりの市」      ヘ長調・木管とピチカートののどかな曲
   城「しろがねの広間」    ハ長調・歩く低音とチェンバロのバロック風の曲
   魔王の城「よどみの玉座」ハ短調・半音階と減七の和音の重い曲
+  裏ステージ「ときわすれの回廊」ホ短調・遠い調の和音へうつろう神秘的な曲
 
-使い方: python3 tools/bgm/area_themes.py [town castle demon]   (numpy と ffmpeg が必要)
+使い方: python3 tools/bgm/area_themes.py [town castle demon ura]   (numpy と ffmpeg が必要)
 """
 import re
 import subprocess
@@ -78,6 +79,21 @@ DEMON = {
           Eb5:1 G5:1 Bb5:1.5 G5:.5 | Ab5:1 C6:1 Eb6:1.5 C6:.5 | G5:1 Eb5:1 D5:1 B4:1 | C5:2 -:2"""),
 }
 
+URA = {
+    "A": ("Em Em/G | Cm/G Cm/G | F#m7b5 B7 | Em Em/D | C Am6 | G/B Gm/Bb | Am7 F#dim | B7 B7b9",
+          """B4:1.5 C5:.5 B4:1 G4:1 | C5:1 Eb5:2 D5:1 | E5:1 C5:1 D#5:1 F#5:1 | G5:3 F#5:.5 E5:.5 |
+          E5:1.5 D5:.5 C5:1 F#5:1 | D5:1.5 B4:.5 Bb4:1 D5:1 | C5:1 E5:1 D#5:1 A4:1 | B4:2 C5:1 D#5:1"""),
+    "A2": ("Em Em/G | Cm/G Cm/G | F#m7b5 B7 | Em Em/D | C Am6 | G/B Cm6 | Em/B B7 | Em Em",
+           """B4:1.5 C5:.5 B4:1 G4:1 | C5:1 Eb5:2 D5:1 | E5:1 C5:1 D#5:1 F#5:1 | G5:3 F#5:.5 E5:.5 |
+           E5:1.5 G5:.5 F#5:1 A5:1 | B5:1.5 G5:.5 A5:1 Eb5:1 | E5:1 G5:1 F#5:1 D#5:1 | E5:3 -:1"""),
+    "B": ("G Eb | G D/F# | F Db | F C/E | Am Fm/Ab | C/G F#dim | Em/G A7 | F#m7b5 B7",
+          """D5:2 Eb5:1 G5:1 | D5:1.5 B4:.5 A4:1 D5:1 | C5:2 Db5:1 F5:1 | C5:1.5 A4:.5 G4:1 C5:1 |
+          E5:1.5 C5:.5 F5:1 Ab5:1 | G5:1.5 E5:.5 F#5:1 A5:1 | B5:1.5 A5:.5 G5:1 E5:1 | A5:1 F#5:1 D#5:1 F#5:1"""),
+    "C": ("Em Em/D | C Am | F#m7b5 B7 | Em E7/G# | Am D7/F# | G Cmaj7 | F#m7b5 B7/D# | Em B7",
+          """E5:1.5 B4:.5 E5:.5 F#5:.5 G5:1 | G5:1 E5:1 A5:1.5 G5:.5 | F#5:1 A5:1 B5:1.5 A5:.5 | G5:1 B5:1 D6:1 B5:1 |
+          C6:1.5 B5:.5 A5:1 F#5:1 | B5:1.5 A5:.5 G5:1 E5:1 | A5:1 C6:1 B5:1 F#5:1 | E5:2 -:2"""),
+}
+
 # ---------------------------------------------------------------- 編曲の型
 # lead/dbl=(楽器, 移調, 強さ) low=低音の型 inner=内声の型 fill=声6の型 extra=声7の型 swell=区間の強さ
 THEMES = {
@@ -99,9 +115,15 @@ THEMES = {
         "B": dict(lead=("flute", 0, .95), dbl="counter", low="bow", inner=("str", "tremolo", .5, 2), fill="harp", extra="roll", swell=.95),
         "C": dict(lead=("str", 0, 1), dbl=("tpt", 0, .6), low="throb", inner=("str", "march", .46, 3), fill="horn", extra="war", swell=1.3),
     }),
+    "ura": dict(title="ときわすれの回廊", bpm=80, lufs=-15.5, scale="E F# G A B C D#", sections=URA, style={
+        "A": dict(lead=("flute", 0, .95), low="bow", inner=("org", "hold", .34, 3), fill="drops", extra="toll", swell=.95),
+        "A2": dict(lead=("oboe", 0, .9), dbl=("horn", -12, .55), low="pizz", inner=("str", "hold", .36, 3), fill="drops", extra="horn", swell=1.05),
+        "B": dict(lead=("str", 0, .95), dbl="counter", low="bow", inner=("org", "hold", .32, 2), fill="harp", extra="roll", swell=1),
+        "C": dict(lead=("str", 0, 1), dbl=("tpt", 0, .55), low="throb", inner=("str", "tremolo", .42, 3), fill="horn", extra="timp", swell=1.25),
+    }),
 }
 
-ft.ENV.update({"org": (.09, 1, .9, .22, 5, .42), "cemb": (.001, 0, 1, .12, 0, .55)})
+ft.ENV.update({"org": (.09, 1, .9, .22, 5, .42), "cemb": (.001, 0, 1, .12, 0, .55), "cel": (.001, 0, 1, .4, 0, .5)})
 
 
 def make_samples():
@@ -114,6 +136,10 @@ def make_samples():
     f = 262.0
     s["cemb"] = (ft.brr(sum(k ** -.55 * (.5 if k % 7 == 0 else 1) * np.sin(2 * np.pi * f * k * t + k) * np.exp(-t * (2.2 + .45 * k))
                             for k in range(1, 26))), f, False)
+    # 水晶のような鈴の音
+    f = 523.0
+    s["cel"] = (ft.brr(sum(a * np.sin(2 * np.pi * f * k * t) * np.exp(-t * d) for k, a, d in
+                           [(1, 1, 2.6), (2, .22, 4), (4, .4, 6), (6.6, .16, 11)])), f, False)
     return s
 
 
@@ -200,6 +226,9 @@ def arrange(theme):
                 order = [0, 2, 1, 3] if i % 2 == 0 else [4, 2, 3, 1]
                 for k, idx in enumerate(order):
                     put(b + k * .5, .5, fill, arp[idx % len(arp)], .5 if k else .62, .5, 6)
+            elif fill == "drops":  # 裏ステージ: 高い所からしたたる水のような鈴
+                for k, idx, v in ((0, 4, .5), (.75, 3, .38), (1.25, 1, .32), (1.5, 2, .28)):
+                    put(b + k, .75, "cel", arp[(idx + i % 2) % len(arp)] + 12, v, .5, 6)
             elif fill == "stir":  # 魔王の城: 下でうごめく16分音符
                 for k in range(8):
                     m = arp[[0, 1, 2, 1, 3, 2, 1, 2][k]] - 12
