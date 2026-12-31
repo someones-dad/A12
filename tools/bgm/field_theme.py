@@ -322,10 +322,11 @@ def arrange():
     return ev, marks, beat0
 
 
-def render():
-    samples = make_samples()
-    ev, marks, total = arrange()
-    loop0 = marks["A"]
+def mixdown(samples, ev, total, loop0, beat=BEAT):
+    """音符の一覧を8声・エコー付きで鳴らし、(波形, ループ開始秒, ループ終了秒) を返す。
+
+    loop0 拍目から total 拍目までを繰り返す曲として書き出す。町や城の曲(area_themes.py)も使う。
+    """
     looplen = total - loop0
     # 2周目の頭まで続けて鳴らし、残響ごと自然につながる位置でループさせる
     ev = ev + [(b + looplen, *rest) for b, *rest in ev if b >= loop0 and b < loop0 + 16]
@@ -334,7 +335,7 @@ def render():
     for e in sorted(ev, key=lambda e: e[0]):
         voices.setdefault(e[6], []).append(e)
     assert len(voices) <= 8
-    end = int((total + 16 + 4) * BEAT * SR)
+    end = int((total + 16 + 4) * beat * SR)
     dry = np.zeros((end, 2))
     cache = {}
     for vs in voices.values():
@@ -343,9 +344,9 @@ def render():
                 d = min(d, vs[i + 1][0] - b)
             key = (inst, m, round(d, 4), vel)
             if key not in cache:
-                cache[key] = note(samples, inst, m, d * BEAT, vel)
+                cache[key] = note(samples, inst, m, d * beat, vel)
             y = cache[key]
-            s = int(round(b * BEAT * SR))
+            s = int(round(b * beat * SR))
             y = y[: end - s]
             dry[s:s + len(y), 0] += y * np.sqrt((1 - pan) / 2)
             dry[s:s + len(y), 1] += y * np.sqrt((1 + pan) / 2)
@@ -361,22 +362,26 @@ def render():
     mix = dry + echo * .8
     mix *= .82 / np.max(np.abs(mix))
     margin = 8  # ループ開始は A の頭から8拍後(エコーが落ち着いた後)
-    ls, le = (loop0 + margin) * BEAT, (loop0 + margin + looplen) * BEAT
-    return mix[: int((le + 1.0) * SR)], ls, le, ev, marks
+    ls, le = (loop0 + margin) * beat, (loop0 + margin + looplen) * beat
+    return mix[: int((le + 1.0) * SR)], ls, le
 
 
-def main():
-    mix, ls, le, _, _ = render()
+def export(name, title, mix, ls, le):
     OUT.mkdir(parents=True, exist_ok=True)
     pcm = (mix * 32767).astype("<i2")
-    tmp = OUT / "field.wav"
+    tmp = OUT / f"{name}.wav"
     with wave.open(str(tmp), "wb") as w:
         w.setnchannels(2), w.setsampwidth(2), w.setframerate(SR)
         w.writeframes(pcm.tobytes())
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(tmp), "-b:a", "160k", str(OUT / "field.mp3")], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(tmp), "-b:a", "160k", str(OUT / f"{name}.mp3")], check=True)
     tmp.unlink()
-    (OUT / "field.json").write_text(json.dumps({"title": "はじまりの地平", "loopStart": round(ls, 4), "loopEnd": round(le, 4)}, ensure_ascii=False) + "\n")
-    print(f"長さ {len(mix) / SR:.1f}s ループ {ls:.2f}〜{le:.2f}s")
+    (OUT / f"{name}.json").write_text(json.dumps({"title": title, "loopStart": round(ls, 4), "loopEnd": round(le, 4)}, ensure_ascii=False) + "\n")
+    print(f"{title}: 長さ {len(mix) / SR:.1f}s ループ {ls:.2f}〜{le:.2f}s")
+
+
+def main():
+    ev, marks, total = arrange()
+    export("field", "はじまりの地平", *mixdown(make_samples(), ev, total, marks["A"]))
 
 
 if __name__ == "__main__":

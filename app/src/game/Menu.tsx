@@ -175,7 +175,7 @@ function Settings() {
     <>
       <h2>おと</h2>
       <p>
-        <button type="button" className="btn" onClick={flip(() => sound.setBgm(!sound.bgmOn))}>フィールドの曲: {sound.bgmOn ? "ON" : "OFF"}</button>{" "}
+        <button type="button" className="btn" onClick={flip(() => sound.setBgm(!sound.bgmOn))}>曲: {sound.bgmOn ? "ON" : "OFF"}</button>{" "}
         <button type="button" className="btn" onClick={flip(() => sound.setSe(!sound.seOn))}>効果音: {sound.seOn ? "ON" : "OFF"}</button>
       </p>
       <h2>そうさ</h2>

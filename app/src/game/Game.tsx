@@ -138,7 +138,7 @@ export function Game({ topics, initial }: { topics: TopicInfo[]; initial: GameSt
 
   const arrive = (map: GameMap) => {
     sound.se("stairs");
-    sound.field(map.id === "field");
+    sound.place(map.id);
     setPlace({ name: map.name, n: ++seq.current });
     if ((map.id === "town" || map.id === "castle") && hp < maxHp) {
       sound.se("heal");
@@ -213,7 +213,7 @@ export function Game({ topics, initial }: { topics: TopicInfo[]; initial: GameSt
     });
     engine.current = e;
     e.start();
-    sound.field(e.map.id === "field");
+    sound.place(e.map.id);
     setPlace({ name: e.map.name, n: ++seq.current });
     if (first) open({ speaker: "おうさま", pages: say(...(Object.values(live.current.state.topics).some((t) => t.items.length) ? KING_MID : KING_START)) });
     const timer = setInterval(() => saveRef.current(), 2000);
@@ -225,7 +225,7 @@ export function Game({ topics, initial }: { topics: TopicInfo[]; initial: GameSt
       clearInterval(timer);
       e.stop();
       engine.current = null;
-      sound.field(false);
+      sound.place(null);
     };
   }, [mode, world, open]);
 
