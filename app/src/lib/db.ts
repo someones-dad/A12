@@ -18,8 +18,9 @@ function getDb(): DatabaseSync {
     db.exec(`
       CREATE TABLE IF NOT EXISTS progress (
         topic TEXT NOT NULL,
-        item TEXT NOT NULL,          -- explain / quiz / flag:<id> / defense / ura:flag:<id>
-        score REAL,                  -- クイズの正答率(0〜1)。それ以外は NULL
+        item TEXT NOT NULL,          -- talk:<教材>:<番号> / kill:<問題id> / flag:<id> / defense / ura:flag:<id>
+                                     -- (RPG化より前の記録: explain / quiz)
+        score REAL,                  -- quiz の正答率(0〜1)。それ以外は NULL
         completed_at TEXT NOT NULL,
         PRIMARY KEY (topic, item)
       );
@@ -44,18 +45,6 @@ export function markDone(topic: string, item: string): void {
        ON CONFLICT (topic, item) DO NOTHING`,
     )
     .run(topic, item);
-}
-
-/** クイズの最高点を記録する */
-export function saveQuizScore(topic: string, score: number): void {
-  getDb()
-    .prepare(
-      `INSERT INTO progress (topic, item, score, completed_at) VALUES (?, 'quiz', ?, datetime('now', 'localtime'))
-       ON CONFLICT (topic, item) DO UPDATE SET
-         score = excluded.score, completed_at = excluded.completed_at
-       WHERE excluded.score > progress.score`,
-    )
-    .run(topic, score);
 }
 
 export function resetProgress(topic: string): void {

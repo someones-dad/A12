@@ -68,5 +68,5 @@ docker compose up -d --build lab-deps   # 本編と同じ。裏ステージを�
 - **依存関係を可視化する(SBOM)**: 「自分が実際に何を使っているか」を一覧化(SBOM: ソフトウェア部品表)し、既知の脆弱性と自動で突き合わせる仕組み(<code>pip-audit</code> などの監査ツール、依存更新の自動 PR)を回します。このラボの <code>audit.py</code> はその簡易版です。
 
 <Callout type="point">
-裏ステージのコードは <code>labs/09-deps/ura.py</code> と、架空ライブラリ <code>labs/09-deps/packages/a12-yamlsafe-*</code> / <code>a12-tagkit-*</code> です。古い版(0.6.0 / 0.3.0)と修正版(1.0.0 / 1.0.0)を見比べて、「直接の依存」と「推移的依存」の両方を追う大切さを確かめましょう。
+裏ステージのコードは <code>labs/09-deps/ura.py</code> と、架空ライブラリ <code>labs/09-deps/packages/a12-yamlsafe-\*</code> / <code>a12-tagkit-\*</code> です。古い版(0.6.0 / 0.3.0)と修正版(1.0.0 / 1.0.0)を見比べて、「直接の依存」と「推移的依存」の両方を追う大切さを確かめましょう。
 </Callout>

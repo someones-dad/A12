@@ -1,6 +1,8 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import type { GameState } from "@/game/types";
+import { sound } from "@/game/sound";
 import { resetAll } from "@/lib/actions";
 
 /**
@@ -8,13 +10,14 @@ import { resetAll } from "@/lib/actions";
  * 押すと不穏なオリジナルの効果音(Web Audio でその場合成。既存曲の再現ではない)が鳴り、
  * 確認ウィンドウを出す。実際に消すのは確認後。
  */
-export function WipeSaveButton() {
+export function WipeSaveButton({ onWiped }: { onWiped: (s: GameState) => void }) {
   const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
   const ctxRef = useRef<AudioContext | null>(null);
 
   // 不穏な効果音:低いうなり + 不協和音(三全音)+ 下降する悲鳴。ドキッとさせるオリジナル。
   const playCurse = () => {
+    if (!sound.seOn) return;
     const Ctx = typeof window !== "undefined" && (window.AudioContext || (window as any).webkitAudioContext);
     if (!Ctx) return;
     try {
@@ -83,8 +86,7 @@ export function WipeSaveButton() {
 
   const onConfirm = () => {
     startTransition(async () => {
-      await resetAll();
-      setConfirming(false);
+      onWiped(await resetAll());
     });
   };
 
