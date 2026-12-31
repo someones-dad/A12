@@ -1,20 +1,25 @@
-/** 効果音とフィールド曲。効果音は Web Audio でその場合成、曲は tools/bgm/field_theme.py で書き出したもの */
+import type { MapId } from "./maps";
+
+/** 効果音と曲。効果音は Web Audio でその場合成、曲は tools/bgm/ のスクリプトで書き出したもの */
 type Se = "cursor" | "ok" | "back" | "talk" | "encounter" | "attack" | "hit" | "miss" | "damage" | "win" | "levelup" | "stairs" | "heal" | "seal";
 
 const KEY = "a12-sound";
+
+type Track = "field" | "town" | "castle" | "demon";
+const TRACK: Record<MapId, Track> = { field: "field", town: "town", castle: "castle", demon: "demon", demonB1: "demon" };
+type Loaded = { buf: AudioBuffer; start: number; end: number };
+type Playing = { track: Track; source: AudioBufferSourceNode; gain: GainNode; at: number; startedAt: number };
 
 class Sound {
   bgmOn = true;
   seOn = true;
   private ctx: AudioContext | null = null;
-  private bgmGain: GainNode | null = null;
-  private buffer: Promise<{ buf: AudioBuffer; start: number; end: number }> | null = null;
-  private source: AudioBufferSourceNode | null = null;
-  private want = false;
+  private buffers = new Map<Track, Promise<Loaded>>();
+  private now: Playing | null = null;
+  private want: Track | null = null;
   private ducked = false;
-  /** 町から戻ったとき、曲を途中から続ける */
-  private position = 0;
-  private startedAt = 0;
+  /** フィールドの曲だけは、町などから戻ったときに途中から続ける */
+  private fieldAt = 0;
 
   load() {
     try {
@@ -35,9 +40,6 @@ class Sound {
       const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!Ctx) return;
       this.ctx = new Ctx();
-      this.bgmGain = this.ctx.createGain();
-      this.bgmGain.gain.value = 0;
-      this.bgmGain.connect(this.ctx.destination);
     }
     if (this.ctx.state === "suspended") void this.ctx.resume();
   }
@@ -51,9 +53,9 @@ class Sound {
     this.seOn = on;
     this.save();
   }
-  /** フィールドにいる間だけ true にする */
-  field(on: boolean) {
-    this.want = on;
+  /** いる場所の曲に切り替える。null で止める */
+  place(map: MapId | null) {
+    this.want = map && TRACK[map];
     this.apply();
   }
   /** 戦闘中は音量を下げる */
@@ -63,46 +65,61 @@ class Sound {
   }
 
   private apply() {
-    const { ctx, bgmGain } = this;
-    if (!ctx || !bgmGain) return;
-    const play = this.want && this.bgmOn;
-    bgmGain.gain.cancelScheduledValues(ctx.currentTime);
-    bgmGain.gain.setTargetAtTime(play ? (this.ducked ? 0.22 : 0.6) : 0, ctx.currentTime, play ? 0.25 : 0.12);
-    if (play && !this.source) void this.startBgm();
-    if (!play && this.source) {
-      const s = this.source;
-      this.source = null;
-      this.position += ctx.currentTime - this.startedAt;
-      s.stop(ctx.currentTime + 0.6);
+    const { ctx, now } = this;
+    if (!ctx) return;
+    const track = this.bgmOn ? this.want : null;
+    if (now && now.track !== track) {
+      this.now = null;
+      if (now.track === "field") this.fieldAt = now.at + ctx.currentTime - now.startedAt;
+      now.gain.gain.cancelScheduledValues(ctx.currentTime);
+      now.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.12);
+      now.source.stop(ctx.currentTime + 0.7);
     }
+    if (this.now) this.now.gain.gain.setTargetAtTime(this.volume(), ctx.currentTime, 0.25);
+    else if (track) void this.start(ctx, track);
   }
 
-  private async startBgm() {
-    const ctx = this.ctx!;
-    this.buffer ??= Promise.all([
-      fetch("/bgm/field.mp3").then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)),
-      fetch("/bgm/field.json").then((r) => r.json() as Promise<{ loopStart: number; loopEnd: number }>),
-    ]).then(([buf, j]) => ({ buf, start: j.loopStart, end: j.loopEnd }));
-    let b;
+  private volume() {
+    return this.ducked ? 0.22 : 0.6;
+  }
+
+  private fetchTrack(ctx: AudioContext, track: Track) {
+    let p = this.buffers.get(track);
+    if (!p) {
+      p = Promise.all([
+        fetch(`/bgm/${track}.mp3`).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)),
+        fetch(`/bgm/${track}.json`).then((r) => r.json() as Promise<{ loopStart: number; loopEnd: number }>),
+      ]).then(([buf, j]) => ({ buf, start: j.loopStart, end: j.loopEnd }));
+      this.buffers.set(track, p);
+      // 展開した曲は大きいので、フィールドと今の場所の分だけ持っておく
+      for (const t of this.buffers.keys()) if (t !== track && t !== "field") this.buffers.delete(t);
+    }
+    return p;
+  }
+
+  private async start(ctx: AudioContext, track: Track) {
+    let b: Loaded;
     try {
-      b = await this.buffer;
+      b = await this.fetchTrack(ctx, track);
     } catch {
-      this.buffer = null; // 読み込めなくてもゲームは続けられる
+      this.buffers.delete(track); // 読み込めなくてもゲームは続けられる
       return;
     }
-    if (this.source || !(this.want && this.bgmOn)) return;
-    const s = ctx.createBufferSource();
-    s.buffer = b.buf;
-    s.loop = true;
-    s.loopStart = b.start;
-    s.loopEnd = b.end;
-    s.connect(this.bgmGain!);
-    let at = this.position;
+    // 読み込みを待つ間に、場所や設定が変わっていたら鳴らさない
+    if (this.now || this.want !== track || !this.bgmOn) return;
+    const source = ctx.createBufferSource();
+    source.buffer = b.buf;
+    source.loop = true;
+    source.loopStart = b.start;
+    source.loopEnd = b.end;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    gain.gain.setTargetAtTime(this.volume(), ctx.currentTime, track === "field" ? 0.25 : 0.08);
+    source.connect(gain).connect(ctx.destination);
+    let at = track === "field" ? this.fieldAt : 0;
     if (at > b.end) at = b.start + ((at - b.start) % (b.end - b.start));
-    this.position = at;
-    this.startedAt = ctx.currentTime;
-    s.start(0, at);
-    this.source = s;
+    source.start(0, at);
+    this.now = { track, source, gain, at, startedAt: ctx.currentTime };
   }
 
   se(name: Se) {
