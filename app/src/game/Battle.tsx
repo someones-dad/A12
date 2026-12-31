@@ -32,8 +32,8 @@ export function Battle({ m, topic, terrain, hp, maxHp, level, onHurt, onEnd }: {
   const [cur, setCur] = useState(-1);
   const [flag, setFlag] = useState("");
   const [error, setError] = useState("");
-  const backdrop = useMemo(() => battleBackdrop(terrain, 320, 180), [terrain]);
-  const sprite = useMemo(() => monsterSprite(m.look, 96), [m]);
+  const backdrop = useMemo(() => battleBackdrop(terrain, 640, 360), [terrain]);
+  const sprite = useMemo(() => monsterSprite(m.look, 192), [m]);
   const ended = useRef(false);
   // 決着のメッセージを読んでいる間に HP などが変わるので、終わりの処理は最新のものを呼ぶ
   const onEndRef = useRef(onEnd);

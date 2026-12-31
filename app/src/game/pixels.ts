@@ -1,6 +1,6 @@
 /**
  * ドット絵を描くための小さな道具箱。
- * 絵はすべてこのアプリのために、図形に陰影(5段階の色+ディザ)を付けて描いたオリジナル。
+ * 絵はすべてこのアプリのために、図形に陰影(9段階の色+ディザ)を付けて描いたオリジナル。
  */
 export type RGB = [number, number, number];
 /** 明るい→暗い の5色 */
@@ -22,6 +22,31 @@ export function shades(color: string): Ramp {
   return [mix(c, [255, 252, 224], 0.55), mix(c, [255, 246, 200], 0.2), c, mix(c, [28, 16, 64], 0.36), mix(c, [16, 8, 40], 0.64)];
 }
 
+/** 5色の間を1色ずつ埋めた9色。0=明るい, 4=基準, 8=暗い */
+export function fine(r: Ramp): RGB[] {
+  let f = FINE.get(r);
+  if (!f) FINE.set(r, (f = Array.from({ length: 9 }, (_, i) => (i % 2 ? mix(r[(i - 1) / 2], r[(i + 1) / 2], 0.5) : r[i / 2]))));
+  return f;
+}
+const FINE = new WeakMap<Ramp, RGB[]>();
+
+/** 座標から決まる 0〜1 の乱数 */
+export const hash = (x: number, y: number, k = 0) => {
+  let h = (x * 374761393 + y * 668265263 + k * 2147483647) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+/** なめらかな乱数(0〜1)。座標は先に割っておく */
+export const smooth = (x: number, y: number, k = 0) => {
+  const i = Math.floor(x);
+  const j = Math.floor(y);
+  const u = (x - i) * (x - i) * (3 - 2 * (x - i));
+  const v = (y - j) * (y - j) * (3 - 2 * (y - j));
+  const a = hash(i, j, k);
+  const b = hash(i, j + 1, k);
+  return (a + (hash(i + 1, j, k) - a) * u) * (1 - v) + (b + (hash(i + 1, j + 1, k) - b) * u) * v;
+};
+
 /** 決まった種から、いつも同じ乱数列を作る */
 export function seeded(seed: number): () => number {
   let s = seed >>> 0 || 1;
@@ -33,18 +58,24 @@ export function seeded(seed: number): () => number {
   };
 }
 
+const WHITE = ramp("#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffffff");
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => v / 16 - 0.47);
 
 export class Px {
   readonly data: Uint8ClampedArray<ArrayBuffer>;
-  /** scale: 図形の座標に掛ける倍率。同じ絵を大小2つの大きさで描くために使う */
-  constructor(readonly w: number, readonly h: number, readonly scale = 1) {
+  /** 表面のざらつき(0〜0.3くらい)。これ以降に描く図形に効く */
+  grain = 0;
+  /**
+   * scale: 図形の座標に掛ける倍率。同じ絵を大小2つの大きさで描くために使う。
+   * ox, oy: 大きな絵の一部だけを描くときの、左上の位置
+   */
+  constructor(readonly w: number, readonly h: number, readonly scale = 1, readonly ox = 0, readonly oy = 0) {
     this.data = new Uint8ClampedArray(w * h * 4);
   }
 
   set(x: number, y: number, c: RGB, a = 255) {
-    x |= 0;
-    y |= 0;
+    x = Math.floor(x) - this.ox;
+    y = Math.floor(y) - this.oy;
     if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
     const i = (y * this.w + x) * 4;
     this.data[i] = c[0];
@@ -53,15 +84,31 @@ export class Px {
     this.data[i + 3] = a;
   }
 
+  /** 楕円の範囲を暗くする(落ちる影) */
+  dim(cx: number, cy: number, rx: number, ry: number, k = 0.7) {
+    for (let y = Math.floor(cy - ry); y <= cy + ry; y++) {
+      for (let x = Math.floor(cx - rx); x <= cx + rx; x++) {
+        const q = ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2;
+        if (q > 1 || (q > 0.78 && (x + y) & 1)) continue;
+        const [px, py] = [x - this.ox, y - this.oy];
+        if (px < 0 || py < 0 || px >= this.w || py >= this.h) continue;
+        const i = (py * this.w + px) * 4;
+        this.data[i] *= k;
+        this.data[i + 1] *= k;
+        this.data[i + 2] *= k + 0.08;
+      }
+    }
+  }
+
   alpha(x: number, y: number): number {
     return x < 0 || y < 0 || x >= this.w || y >= this.h ? 0 : this.data[(y * this.w + x) * 4 + 3];
   }
 
-  /** 明るさ l(1=明るい, 0=暗い)を5色のどれかに変える。境目はディザでぼかす */
-  private tone(x: number, y: number, r: Ramp, l: number) {
-    const d = BAYER[(y & 3) * 4 + (x & 3)] * 0.16;
-    const i = Math.max(0, Math.min(4, Math.floor((1.05 - l + d) * 5)));
-    this.set(x, y, r[i]);
+  /** 明るさ l(1=明るい, 0=暗い)を9色のどれかに変える。境目はディザでぼかす */
+  tone(x: number, y: number, r: Ramp, l: number) {
+    const d = BAYER[(y & 3) * 4 + (x & 3)] * 0.085;
+    if (this.grain) l += (hash(x, y, 31) - 0.5) * this.grain + (smooth(x / 3.1, y / 3.1, 32) - 0.5) * this.grain * 1.6;
+    this.set(x, y, fine(r)[Math.max(0, Math.min(8, Math.floor((1.05 - l + d) * 9)))]);
   }
 
   /** 球のように陰影の付いた楕円。rot は回転(ラジアン) */
@@ -82,7 +129,8 @@ export class Px {
         const z = Math.sqrt(1 - q);
         const nx = u * c - v * n;
         const ny = u * n + v * c;
-        this.tone(x, y, r, 0.36 + bias + 0.62 * (-0.5 * nx - 0.66 * ny + 0.56 * z));
+        const back = q > 0.72 && nx + ny > 0.5 ? (q - 0.72) * 0.55 : 0; // 右下のふちの照り返し
+        this.tone(x, y, r, 0.36 + bias + back + 0.62 * (-0.5 * nx - 0.66 * ny + 0.56 * z));
       }
     }
   }
@@ -141,35 +189,42 @@ export class Px {
     }
   }
 
-  /** 目。白目に黒目、光をひとつ */
-  eye(x: number, y: number, r: number, iris = "#d02828", look = 0) {
+  /** 目。白目のかげ・虹彩のすじ・瞳孔・光まで描く。slit なら縦長の瞳 */
+  eye(x: number, y: number, r: number, iris = "#d02828", look = 0, slit = false) {
     this.ball(x, y, r, r, ramp("#ffffff", "#ffffff", "#f0f0ff", "#b8c0e0", "#8088b0"));
-    this.ball(x + look, y + r * 0.1, r * 0.55, r * 0.62, shades(iris));
-    this.dot(x + look - r * 0.12, y - r * 0.15, r * 0.36, r * 0.55, [16, 10, 30]);
-    this.dot(x + look - r * 0.35, y - r * 0.4, r * 0.3, r * 0.3, [255, 255, 255]);
+    const s = this.scale;
+    const [cx, cy, R] = [(x + look) * s, (y + r * 0.08) * s, r * 0.6 * s];
+    const f = fine(shades(iris));
+    for (let j = Math.floor(cy - R); j <= cy + R; j++) {
+      for (let i = Math.floor(cx - R); i <= cx + R; i++) {
+        const [dx, dy] = [i + 0.5 - cx, j + 0.5 - cy];
+        const d = Math.hypot(dx, dy) / R;
+        if (d > 1 || Math.hypot(i + 0.5 - x * s, j + 0.5 - y * s) > r * s) continue;
+        const ray = hash(Math.round((Math.atan2(dy, dx) + 4) * 9), 7, 33);
+        const pupil = slit ? Math.abs(dx) < R * 0.24 * (1 - (dy / R) ** 2) : d < 0.46;
+        const v = d > 0.88 ? 8 : 5.4 - d * 3 + (dy / R) * -1.6 + ray * 2;
+        this.set(i, j, pupil ? [16, 10, 30] : f[Math.max(0, Math.min(8, Math.round(v)))]);
+      }
+    }
+    this.ball(x + look - r * 0.24, y - r * 0.26, r * 0.2, r * 0.2, WHITE);
+    if (R > 4) this.ball(x + look + r * 0.24, y + r * 0.34, r * 0.09, r * 0.09, WHITE);
   }
 
-  /** まわりを1ドットの線で囲む */
-  outline(c: RGB = [18, 12, 34]) {
-    const edge: [number, number][] = [];
+  /** まわりを1ドットの線で囲む。線の色は、となりの色を暗くして作る(黒一色にしない) */
+  outline(k = 0.3) {
+    const edge: [number, number, RGB][] = [];
     for (let y = 0; y < this.h; y++) {
       for (let x = 0; x < this.w; x++) {
         if (this.alpha(x, y)) continue;
-        if (this.alpha(x - 1, y) || this.alpha(x + 1, y) || this.alpha(x, y - 1) || this.alpha(x, y + 1)) edge.push([x, y]);
+        for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+          if (!this.alpha(x + dx, y + dy)) continue;
+          const i = ((y + dy) * this.w + x + dx) * 4;
+          edge.push([x, y, [this.data[i] * k + 8, this.data[i + 1] * k + 4, this.data[i + 2] * k + 16]]);
+          break;
+        }
       }
     }
-    for (const [x, y] of edge) this.set(x, y, c);
-  }
-
-  mirrorX() {
-    // 左半分を右半分に写す
-    for (let y = 0; y < this.h; y++) {
-      for (let x = 0; x < this.w >> 1; x++) {
-        const a = (y * this.w + x) * 4;
-        const b = (y * this.w + this.w - 1 - x) * 4;
-        for (let k = 0; k < 4; k++) this.data[b + k] = this.data[a + k];
-      }
-    }
+    for (const [x, y, c] of edge) this.set(x + this.ox, y + this.oy, c);
   }
 
   canvas(): HTMLCanvasElement {

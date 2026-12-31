@@ -5,7 +5,7 @@ import { WipeSaveButton } from "@/components/WipeSaveButton";
 import { resetTopic } from "@/lib/actions";
 import { TRAVEL, type GameMap, type Spot } from "./maps";
 import { sound } from "./sound";
-import { paintMap, placeSprite, T } from "./tileArt";
+import { paintMini, placeSprite } from "./tileArt";
 import type { GameState, TopicInfo } from "./types";
 import { useKeys } from "./ui";
 
@@ -145,17 +145,18 @@ function Heard({ name, titles, heard }: { name: string; titles: string[]; heard:
 function MapView({ map, pos, onTravel }: { map: GameMap; pos: { x: number; y: number }; onTravel: (to: Spot) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    const src = paintMap(map, 0);
+    const src = paintMini(map);
+    const S = 8; // 略図の1マス
     const c = ref.current!;
-    [c.width, c.height] = [src.width / 2, src.height / 2];
+    [c.width, c.height] = [src.width, src.height];
     const g = c.getContext("2d")!;
-    g.scale(0.5, 0.5);
     g.drawImage(src, 0, 0);
-    for (const p of map.places) g.drawImage(placeSprite(p.kind), p.x * T - 26, p.y * T - 26, 100, 100);
+    for (const p of map.places) g.drawImage(placeSprite(p.kind), (p.x + p.w / 2) * S - 26, (p.y + p.h / 2) * S - 30, 52, 56);
+    const [x, y] = [(pos.x + 0.5) * S, (pos.y + 0.5) * S];
     g.fillStyle = "#fff";
-    g.beginPath(), g.arc(pos.x * T + 8, pos.y * T + 8, 18, 0, 7), g.fill();
+    g.beginPath(), g.arc(x, y, 9, 0, 7), g.fill();
     g.fillStyle = "#e02838";
-    g.beginPath(), g.arc(pos.x * T + 8, pos.y * T + 8, 12, 0, 7), g.fill();
+    g.beginPath(), g.arc(x, y, 6, 0, 7), g.fill();
   }, [map, pos]);
   return (
     <>

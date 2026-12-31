@@ -19,9 +19,9 @@ export function Title({ started, ready, level, onStart }: { started: boolean; re
         <div className="title-cast" aria-hidden>
           {ready && (
             <>
-              <CanvasPic src={() => monsterSprite({ painter: "eye", body: "#8a5ac8", accent: "#5a3a90" }, 64)} scale={1.5} />
-              <CanvasPic src={() => charSprite(HERO, "down", 0)} scale={5} />
-              <CanvasPic src={() => monsterSprite({ painter: "chest", body: "#a05a28", accent: "#c03838" }, 64)} scale={1.5} />
+              <CanvasPic src={() => monsterSprite({ painter: "eye", body: "#8a5ac8", accent: "#5a3a90" }, 128)} scale={0.75} />
+              <CanvasPic src={() => charSprite(HERO, "down", 0)} scale={2.5} />
+              <CanvasPic src={() => monsterSprite({ painter: "chest", body: "#a05a28", accent: "#c03838" }, 128)} scale={0.75} />
             </>
           )}
         </div>
