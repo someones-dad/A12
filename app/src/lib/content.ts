@@ -21,7 +21,7 @@ export type Topic = {
   recommendedLevel: number;
   /** RPG: このテーマで身につくスキルの名前 */
   skill: string;
-  /** 裏ステージ(より難しい追加課題)。本編クリア + requiredLevel で解放される */
+  /** 裏ステージ(より難しい追加課題)。魔王を倒す + 本編クリア + requiredLevel で解放される */
   ura?: UraStage;
   dir: string;
   /** 教材の話の見出し。町の人ひとりが、このうちのひとつを話す */

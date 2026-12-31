@@ -81,7 +81,7 @@ function Strength({ state: s, topics, hp, maxHp }: { state: GameState; topics: T
 
 const state = (s: GameState, t: TopicInfo) => s.topics[t.slug];
 
-const URA = { none: "—", sealed: "ふういん中(本編クリアで とける)", locked: "ふういん中(レベル不足)", open: "ちょうせん できる!", cleared: "せいは!" };
+const URA = { none: "—", lord: "ふういん中(まず 魔王を たおそう)", sealed: "ふういん中(本編クリアで とける)", locked: "ふういん中(レベル不足)", open: "ちょうせん できる!", cleared: "せいは!" };
 
 function Journal({ topics, state: s, onState }: { topics: TopicInfo[]; state: GameState; onState: (s: GameState) => void }) {
   const [open, setOpen] = useState<string | null>(null);
@@ -117,7 +117,7 @@ function Journal({ topics, state: s, onState }: { topics: TopicInfo[]; state: Ga
                       </p>
                     )}
                     {ask === t.slug ? (
-                      <p className="ng">この テーマの きろくと けいけんちを けします。よろしいですか?{" "}
+                      <p className="ng">この テーマの きろくと けいけんちを けします。{t === topics.at(-1) && "魔王も よみがえり、裏ステージは また ふういんされます。"}よろしいですか?{" "}
                         <button type="button" className="btn" onClick={async () => { onState(await resetTopic(t.slug)); setAsk(null); }}>はい</button>{" "}
                         <button type="button" className="btn" onClick={() => setAsk(null)}>いいえ</button>
                       </p>

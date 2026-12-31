@@ -19,7 +19,8 @@ export type TopicProgress = {
   uraDone: boolean;
 };
 
-export function topicProgress(topic: Topic): TopicProgress {
+/** lord は魔王の問題の id(魔王のいるテーマのとき) */
+export function topicProgress(topic: Topic, lord?: string): TopicProgress {
   const rows = getProgress(topic.slug);
   const legacyQuiz = rows.get("quiz")?.score ?? 0;
   const heard = {} as Record<TalkFile, Set<number>>;
@@ -28,7 +29,8 @@ export function topicProgress(topic: Topic): TopicProgress {
     const all = f === "explain" && rows.has("explain");
     heard[f] = new Set(topic.talks[f].flatMap((_, i) => (all || rows.has(`talk:${f}:${i}`) ? [i] : [])));
   }
-  const kills = new Set(topic.questionIds.filter((id) => legacyQuiz === 1 || rows.has(`kill:${id}`)));
+  // 以前クイズで満点だったテーマは全部倒したことにする。ただし魔王だけは、戦って倒す
+  const kills = new Set(topic.questionIds.filter((id) => (legacyQuiz === 1 && id !== lord) || rows.has(`kill:${id}`)));
   const done: Record<StepId, boolean> = {
     explain: heard.explain.size === topic.talks.explain.length,
     quiz: Math.max(legacyQuiz, kills.size / topic.questionIds.length) >= topic.quizPassScore,

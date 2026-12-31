@@ -22,7 +22,7 @@ export type TopicState = {
   cleared: boolean;
   done: { explain: boolean; quiz: boolean; lab: boolean; defense: boolean };
   stars: number;
-  ura: "none" | "sealed" | "locked" | "open" | "cleared";
+  ura: "none" | "lord" | "sealed" | "locked" | "open" | "cleared";
   xp: number;
 };
 

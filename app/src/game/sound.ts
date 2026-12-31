@@ -5,8 +5,8 @@ type Se = "cursor" | "ok" | "back" | "talk" | "encounter" | "attack" | "hit" | "
 
 const KEY = "a12-sound";
 
-type Track = "field" | "town" | "castle" | "demon";
-const TRACK: Record<MapId, Track> = { field: "field", town: "town", castle: "castle", demon: "demon", demonB1: "demon" };
+type Track = "field" | "town" | "castle" | "demon" | "ura";
+const TRACK: Record<MapId, Track> = { field: "field", town: "town", castle: "castle", demon: "demon", demonB1: "ura" };
 type Loaded = { buf: AudioBuffer; start: number; end: number };
 type Playing = { track: Track; source: AudioBufferSourceNode; gain: GainNode; at: number; startedAt: number };
 

@@ -300,7 +300,7 @@ export class Engine {
       }
     }
     for (const e of this.map.entities) {
-      if (e.kind === "seal" && this.rules.sealed(e)) list.push({ y: e.y * T, f: () => sealDoor(g, e.x * T, e.y * T, now) });
+      if (e.kind === "seal" && this.rules.sealed(e)) list.push({ y: e.y * T, f: () => (e.stairs ? sealLid : sealDoor)(g, e.x * T, e.y * T, now) });
     }
     const walk = this.t < 1 ? (this.t < 0.5 ? this.foot % 2 : (this.foot + 1) % 2) : Math.floor(now / 380) % 2;
     list.push({
@@ -360,34 +360,60 @@ function bubble(g: CanvasRenderingContext2D, x: number, y: number) {
   g.drawImage(pic, Math.round(x - 11), Math.round(y - 18));
 }
 
+const SEAL_STONE = ramp("#a890c8", "#7c64a0", "#584478", "#3c2c58", "#221636");
+const GLOW = [ramp("#f4e0ff", "#d8a0ff", "#a858e8", "#7830c0", "#481880"), ramp("#ffffff", "#f4d8ff", "#d898ff", "#a050f0", "#6020b0")];
+/** 封印の紋章: 二重の輪と星 */
+function crest(p: Px, cy: number, glow: typeof SEAL_STONE) {
+  for (let k = 0; k < 90; k++) {
+    const t = (k / 90) * 6.283;
+    p.set(16 + Math.cos(t) * 8, cy + Math.sin(t) * 8, glow[k % 9 ? 2 : 0]);
+    p.set(16 + Math.cos(t) * 5.6, cy + Math.sin(t) * 5.6, glow[3]);
+  }
+  for (let k = 0; k < 5; k++) {
+    const [t, u] = [(k * 72 - 90) / 57.3, ((k + 2) * 72 - 90) / 57.3];
+    p.limb(16 + Math.cos(t) * 7.4, cy + Math.sin(t) * 7.4, 16 + Math.cos(u) * 7.4, cy + Math.sin(u) * 7.4, 0.5, 0.5, glow);
+  }
+  p.ball(16, cy, 2.4, 2.4, glow, 0, 0.2);
+}
+
 /** 封印の扉。まんなかの紋章が明滅する */
 function sealDoor(g: CanvasRenderingContext2D, x: number, y: number, now: number) {
   const lit = Math.floor(now / 400) % 2;
   const pic = cached(`seal${lit}`, T, 48, (p) => {
-    const stone = ramp("#a890c8", "#7c64a0", "#584478", "#3c2c58", "#221636");
     const iron = ramp("#d8c8f0", "#9888b8", "#685888", "#443860", "#281c40");
-    const glow = lit ? ramp("#ffffff", "#f4d8ff", "#d898ff", "#a050f0", "#6020b0") : ramp("#f4e0ff", "#d8a0ff", "#a858e8", "#7830c0", "#481880");
-    p.dot(0, 0, 32, 48, stone[4]);
-    p.poly([[1, 1], [31, 1], [31, 48], [1, 48]], stone, 0.72);
-    p.dot(4, 4, 24, 44, stone[4]);
+    const glow = GLOW[lit];
+    p.dot(0, 0, 32, 48, SEAL_STONE[4]);
+    p.poly([[1, 1], [31, 1], [31, 48], [1, 48]], SEAL_STONE, 0.72);
+    p.dot(4, 4, 24, 44, SEAL_STONE[4]);
     p.grain = 0.12;
     p.poly([[5, 5], [15.5, 5], [15.5, 47], [5, 47]], iron, 0.55);
     p.poly([[16.5, 5], [27, 5], [27, 47], [16.5, 47]], iron, 0.48);
     p.grain = 0;
     for (const j of [9, 36]) p.dot(5, j, 22, 3, iron[3]), p.dot(5, j, 22, 1, iron[1]), [7, 13, 19, 25].forEach((i) => p.set(i, j + 1, iron[0]));
-    p.ball(16, 24, 9, 9, [stone[3], stone[4], stone[4], stone[4], stone[4]]);
-    // 紋章: 二重の輪と星
-    for (let k = 0; k < 90; k++) {
-      const t = (k / 90) * 6.283;
-      p.set(16 + Math.cos(t) * 8, 24 + Math.sin(t) * 8, glow[k % 9 ? 2 : 0]);
-      p.set(16 + Math.cos(t) * 5.6, 24 + Math.sin(t) * 5.6, glow[3]);
-    }
-    for (let k = 0; k < 5; k++) {
-      const [t, u] = [(k * 72 - 90) / 57.3, ((k + 2) * 72 - 90) / 57.3];
-      p.limb(16 + Math.cos(t) * 7.4, 24 + Math.sin(t) * 7.4, 16 + Math.cos(u) * 7.4, 24 + Math.sin(u) * 7.4, 0.5, 0.5, glow);
-    }
-    p.ball(16, 24, 2.4, 2.4, glow, 0, 0.2);
+    p.ball(16, 24, 9, 9, [SEAL_STONE[3], SEAL_STONE[4], SEAL_STONE[4], SEAL_STONE[4], SEAL_STONE[4]]);
+    crest(p, 24, glow);
     if (lit) for (const [i, j] of [[4, 14], [27, 18], [8, 34], [24, 31], [16, 12]]) p.set(i, j, glow[1]);
   });
   g.drawImage(pic, x, y - 16);
+}
+
+/** 封印された階段。石のふたの上で、紋章が明滅する */
+function sealLid(g: CanvasRenderingContext2D, x: number, y: number, now: number) {
+  const lit = Math.floor(now / 400) % 2;
+  const pic = cached(`lid${lit}`, T, T, (p) => {
+    p.dot(0, 0, 32, 32, SEAL_STONE[4]);
+    p.grain = 0.12;
+    p.poly([[1, 1], [31, 1], [31, 31], [1, 31]], SEAL_STONE, 0.72);
+    p.poly([[4, 4], [28, 4], [28, 28], [4, 28]], SEAL_STONE, 0.45);
+    p.grain = 0;
+    p.dot(1, 1, 30, 1, SEAL_STONE[0]);
+    p.dot(3, 3, 26, 1, SEAL_STONE[4]);
+    p.dot(3, 3, 1, 26, SEAL_STONE[4]);
+    p.dot(3, 28, 26, 1, SEAL_STONE[1]);
+    p.dot(28, 3, 1, 26, SEAL_STONE[1]);
+    p.ball(16, 16, 9, 9, [SEAL_STONE[3], SEAL_STONE[4], SEAL_STONE[4], SEAL_STONE[4], SEAL_STONE[4]]);
+    crest(p, 16, GLOW[lit]);
+    if (lit) for (const [i, j] of [[6, 7], [25, 6], [7, 25], [26, 24]]) p.set(i, j, GLOW[1][1]);
+  });
+  g.drawImage(pic, x, y);
 }
